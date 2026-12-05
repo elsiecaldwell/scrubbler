@@ -158,6 +158,10 @@ export async function scanLovedTracks(limit: number, retryUnmatched = false): Pr
   return post('/liked-sync/scan', { limit, retryUnmatched });
 }
 
+export async function findMoreCandidates(id: string): Promise<{ item: LikedSyncItem; added: number }> {
+  return post('/liked-sync/more', { id });
+}
+
 export async function applyLikedSync(
   confirm: Array<{ id: string; spotifyTrackId?: string }>,
   reject: string[],

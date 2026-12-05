@@ -5,7 +5,7 @@ import type { LovedMatchCandidate, LovedMatchRow, LovedMatchStatus, ResolvedMatc
 const COLUMNS = `id, spotify_user_id, lastfm_username, lastfm_artist, lastfm_track, loved_at, status,
                  spotify_track_id, spotify_track_name, spotify_artist_names, spotify_album_name,
                  spotify_image_url, spotify_external_url, spotify_duration_ms,
-                 match_score, candidates, searched_at, synced_at`;
+                 match_score, candidates, search_depth, searched_at, synced_at`;
 
 function rowToMatch(row: Record<string, unknown>): LovedMatchRow {
   return {
@@ -25,6 +25,7 @@ function rowToMatch(row: Record<string, unknown>): LovedMatchRow {
     spotifyDurationMs: row.spotify_duration_ms as number | null,
     matchScore: row.match_score as number | null,
     candidates: (row.candidates as LovedMatchCandidate[] | null) ?? [],
+    searchDepth: row.search_depth as number,
     searchedAt: row.searched_at as Date | null,
     syncedAt: row.synced_at as Date | null,
   };
@@ -126,15 +127,16 @@ export async function getByIds(ids: string[], spotifyUserId: string): Promise<Lo
  * A found match resets the row to 'pending' so that a retried 'no_match' row
  * rejoins the review queue rather than keeping its old terminal status.
  */
-export async function recordMatch(id: string, match: ResolvedMatch | null): Promise<void> {
+export async function recordMatch(id: string, match: ResolvedMatch | null, searchDepth = 1): Promise<void> {
   const pool = getPool();
 
   if (!match) {
     await pool.query(
       `UPDATE lastfm_loved_matches
-       SET status = 'no_match', searched_at = NOW(), match_score = NULL, candidates = '[]'::jsonb
+       SET status = 'no_match', searched_at = NOW(), match_score = NULL, candidates = '[]'::jsonb,
+           search_depth = $2
        WHERE id = $1`,
-      [id],
+      [id, searchDepth],
     );
     return;
   }
@@ -151,6 +153,7 @@ export async function recordMatch(id: string, match: ResolvedMatch | null): Prom
          spotify_duration_ms  = $8,
          match_score          = $9,
          candidates           = $10::jsonb,
+         search_depth         = $11,
          searched_at          = NOW()
      WHERE id = $1`,
     [
@@ -166,7 +169,24 @@ export async function recordMatch(id: string, match: ResolvedMatch | null): Prom
       // node-postgres renders a JS array as a Postgres array literal, which is
       // not valid jsonb — serialize explicitly.
       JSON.stringify(match.candidates),
+      searchDepth,
     ],
+  );
+}
+
+/**
+ * Widen an existing match's candidate list after a deeper search, leaving the
+ * chosen match itself alone.
+ */
+export async function extendCandidates(
+  id: string,
+  candidates: LovedMatchCandidate[],
+  searchDepth: number,
+): Promise<void> {
+  const pool = getPool();
+  await pool.query(
+    `UPDATE lastfm_loved_matches SET candidates = $2::jsonb, search_depth = $3 WHERE id = $1`,
+    [id, JSON.stringify(candidates), searchDepth],
   );
 }
 

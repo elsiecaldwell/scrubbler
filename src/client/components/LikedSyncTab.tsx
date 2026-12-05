@@ -28,6 +28,7 @@ export function LikedSyncTab({
 }: LikedSyncTabProps) {
   const [scanning, setScanning] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [searchingId, setSearchingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const matchable = items.filter((item) => item.match !== null);
@@ -46,9 +47,10 @@ export function LikedSyncTab({
   function onRowClick(e: MouseEvent) {
     const row = (e.target as HTMLElement).closest('tr');
     const id = row?.dataset.id;
-    // The alternates dropdown lives inside the row; changing it must not
-    // also toggle selection.
-    if (!id || (e.target as HTMLElement).tagName === 'SELECT') return;
+    // The alternates dropdown and its button live inside the row; using them
+    // must not also toggle selection.
+    const tag = (e.target as HTMLElement).tagName;
+    if (!id || tag === 'SELECT' || tag === 'BUTTON') return;
     // Unmatched rows render no checkbox, so they must not become selected —
     // they would be invisibly included and then fail on apply.
     if (!items.find((item) => item.id === id)?.match) return;
@@ -66,6 +68,26 @@ export function LikedSyncTab({
 
   function chooseAlternate(id: string, spotifyTrackId: string) {
     onItemsChange(items.map((item) => (item.id === id ? { ...item, chosenTrackId: spotifyTrackId } : item)));
+  }
+
+  async function findMore(item: LikedSyncItem) {
+    setSearchingId(item.id);
+    setNotice(null);
+    try {
+      const result = await api.findMoreCandidates(item.id);
+      onItemsChange(
+        items.map((i) => (i.id === item.id ? { ...result.item, chosenTrackId: i.chosenTrackId } : i)),
+      );
+      setNotice(
+        result.added === 0
+          ? `No further matches for “${item.lastfmTrack}”.`
+          : `Found ${result.added} more for “${item.lastfmTrack}”.`,
+      );
+    } catch (err) {
+      setNotice(`Search failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSearchingId(null);
+    }
   }
 
   async function scan(retryUnmatched: boolean) {
@@ -232,7 +254,7 @@ export function LikedSyncTab({
                       >
                         {item.alternates.map((alt) => (
                           <option key={alt.spotifyTrackId} value={alt.spotifyTrackId}>
-                            {alt.name} · {alt.albumName}
+                            {alt.name} · {alt.artistName} · {alt.albumName}
                           </option>
                         ))}
                       </select>
@@ -241,6 +263,15 @@ export function LikedSyncTab({
                         <div>{item.match!.name}</div>
                         <div class="artist-cell">{item.match!.albumName}</div>
                       </div>
+                    )}
+                    {item.canSearchDeeper && (
+                      <button
+                        class="more-btn"
+                        disabled={searchingId !== null || scanning || applying}
+                        onClick={() => findMore(item)}
+                      >
+                        {searchingId === item.id ? 'Searching…' : 'More matches'}
+                      </button>
                     )}
                   </td>
                   <td>

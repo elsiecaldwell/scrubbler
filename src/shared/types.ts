@@ -120,6 +120,8 @@ export interface LovedMatchRow {
   spotifyDurationMs: number | null;
   matchScore: number | null;
   candidates: LovedMatchCandidate[];
+  // Result pages of each search query examined so far.
+  searchDepth: number;
   searchedAt: Date | null;
   syncedAt: Date | null;
 }

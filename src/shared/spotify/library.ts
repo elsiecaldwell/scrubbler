@@ -70,11 +70,12 @@ export async function searchTracks(
   accessToken: string,
   query: string,
   limit = MAX_SEARCH_LIMIT,
+  offset = 0,
 ): Promise<SpotifyTrack[]> {
   const response = await withRateLimitRetry(() =>
     axios.get<SpotifySearchResponse>(`${SPOTIFY_API_BASE}/search`, {
       headers: { Authorization: `Bearer ${accessToken}` },
-      params: { q: query, type: 'track', limit: Math.min(limit, MAX_SEARCH_LIMIT) },
+      params: { q: query, type: 'track', limit: Math.min(limit, MAX_SEARCH_LIMIT), offset },
       timeout: REQUEST_TIMEOUT_MS,
     }),
   );

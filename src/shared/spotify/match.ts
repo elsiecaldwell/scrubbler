@@ -50,7 +50,8 @@ const LOW_THRESHOLD = 0.55;
 // spread and are resolved by the tie-breakers instead.
 const AMBIGUITY_EPSILON = 0.02;
 
-const MAX_CANDIDATES = 3;
+// How many candidates a first search proposes. A deeper search asks for more.
+export const MAX_CANDIDATES = 3;
 
 const COMBINING = /[\u0300-\u036f]/g;
 // Requires a space or opening bracket before the marker, so a title that
@@ -186,7 +187,11 @@ function hasQualifierSuffix(name: string): boolean {
  * disqualifiers and the minimum score — that is a genuine "no match", not an
  * invitation to promote the least-bad option.
  */
-export function rankCandidates(loved: LovedRef, tracks: SpotifyTrack[]): MatchResult | null {
+export function rankCandidates(
+  loved: LovedRef,
+  tracks: SpotifyTrack[],
+  maxCandidates = MAX_CANDIDATES,
+): MatchResult | null {
   const scored = tracks
     .map((track, index) => ({ track, index, ...scoreCandidate(loved, track) }))
     .filter((c) => !c.disqualified && confidenceTier(c.score) !== null);
@@ -217,7 +222,7 @@ export function rankCandidates(loved: LovedRef, tracks: SpotifyTrack[]): MatchRe
 
   return {
     best: { track: best.track, score: best.score },
-    alternates: rest.slice(0, MAX_CANDIDATES - 1).map((c) => ({ track: c.track, score: c.score })),
+    alternates: rest.slice(0, maxCandidates - 1).map((c) => ({ track: c.track, score: c.score })),
     confidence,
     ambiguous,
   };

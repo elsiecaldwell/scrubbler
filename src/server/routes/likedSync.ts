@@ -6,10 +6,10 @@ import * as lastfmRepo from '../../shared/repositories/lastfmRepo';
 import * as lovedMatchRepo from '../../shared/repositories/lovedMatchRepo';
 import * as tokenRepo from '../../shared/repositories/tokenRepo';
 import { getValidToken } from '../../shared/spotify/client';
-import { checkSaved, saveTracks, searchTracks } from '../../shared/spotify/library';
-import { buildSearchQuery, confidenceTier, rankCandidates } from '../../shared/spotify/match';
+import { checkSaved, MAX_SEARCH_LIMIT, saveTracks, searchTracks } from '../../shared/spotify/library';
+import { buildSearchQuery, confidenceTier, MAX_CANDIDATES, rankCandidates } from '../../shared/spotify/match';
 import { hasLibraryScopes, missingLibraryScopes } from '../../shared/spotify/scopes';
-import type { LovedMatchRow, ResolvedMatch, SpotifyTrack } from '../../shared/types';
+import type { LovedMatchCandidate, LovedMatchRow, ResolvedMatch, SpotifyTrack } from '../../shared/types';
 
 export const likedSyncRouter = Router();
 
@@ -21,6 +21,11 @@ const MAX_LOVED_PAGES = 20;
 const DEFAULT_SCAN_LIMIT = 25;
 const MAX_SCAN_LIMIT = 100;
 const SEARCH_CONCURRENCY = 4;
+
+// Asking for more candidates re-reads every page up to one past the last
+// depth, so result order shifting between requests can't hide a track. The cap
+// bounds that cost; past it, a match is more likely missing than buried.
+const MAX_SEARCH_DEPTH = 5;
 
 const DEFAULT_PAGE_LIMIT = 50;
 const MAX_PAGE_LIMIT = 200;
@@ -35,6 +40,7 @@ interface MatchProposal {
   confidence: string | null;
   score: number | null;
   alreadyLiked: boolean;
+  canSearchDeeper: boolean;
   match: {
     spotifyTrackId: string;
     name: string;
@@ -63,6 +69,7 @@ function toProposal(row: LovedMatchRow): MatchProposal {
     confidence: row.matchScore === null ? null : confidenceTier(row.matchScore),
     score: row.matchScore,
     alreadyLiked: row.status === 'already_liked',
+    canSearchDeeper: row.searchDepth < MAX_SEARCH_DEPTH,
     match: row.spotifyTrackId
       ? {
           spotifyTrackId: row.spotifyTrackId,
@@ -85,6 +92,16 @@ function toProposal(row: LovedMatchRow): MatchProposal {
   };
 }
 
+function toCandidate(track: SpotifyTrack, score: number): LovedMatchCandidate {
+  return {
+    spotifyTrackId: track.id,
+    name: track.name,
+    artistNames: track.artists.map((a) => a.name),
+    albumName: track.album.name,
+    score,
+  };
+}
+
 function toResolvedMatch(best: SpotifyTrack, score: number, alternates: Array<{ track: SpotifyTrack; score: number }>): ResolvedMatch {
   return {
     spotifyTrackId: best.id,
@@ -97,13 +114,7 @@ function toResolvedMatch(best: SpotifyTrack, score: number, alternates: Array<{ 
     score,
     // The winner leads the candidate list so the review UI's dropdown can show
     // the current selection alongside the alternates.
-    candidates: [{ track: best, score }, ...alternates].map((c) => ({
-      spotifyTrackId: c.track.id,
-      name: c.track.name,
-      artistNames: c.track.artists.map((a) => a.name),
-      albumName: c.track.album.name,
-      score: c.score,
-    })),
+    candidates: [{ track: best, score }, ...alternates].map((c) => toCandidate(c.track, c.score)),
   };
 }
 
@@ -294,6 +305,7 @@ likedSyncRouter.post('/scan', async (req, res, next) => {
         spotifyDurationMs: outcome.match?.durationMs ?? null,
         matchScore: outcome.match?.score ?? null,
         candidates: outcome.match?.candidates ?? [],
+        searchDepth: 1,
       }),
     );
 
@@ -305,6 +317,75 @@ likedSyncRouter.post('/scan', async (req, res, next) => {
       items,
       remaining: await lovedMatchRepo.countUnsearched(spotifyUserId, session.username),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Search further into Spotify's results for one loved track and offer
+ * candidates the first search didn't reach. New candidates join the stored
+ * list, which is what lets `apply` accept them.
+ */
+likedSyncRouter.post('/more', async (req, res, next) => {
+  try {
+    const { spotifyUserId } = req.user!;
+    const id = String((req.body as { id?: unknown }).id ?? '');
+    const [row] = await lovedMatchRepo.getByIds([id], spotifyUserId);
+    if (!row || row.searchedAt === null || (row.status !== 'pending' && row.status !== 'no_match')) {
+      res.status(404).json({ error: 'No reviewable match with that id' });
+      return;
+    }
+    if (row.searchDepth >= MAX_SEARCH_DEPTH) {
+      res.json({ item: toProposal(row), added: 0 });
+      return;
+    }
+
+    const token = await tokenRepo.getBySpotifyUserId(spotifyUserId);
+    if (!token) {
+      res.status(401).json({ error: 'Not authenticated with Spotify' });
+      return;
+    }
+
+    const depth = row.searchDepth + 1;
+    const { primary, fallback } = buildSearchQuery(row.lastfmArtist, row.lastfmTrack);
+    const requests = [primary, fallback].flatMap((query) =>
+      Array.from({ length: depth }, (_, page) => ({ query, page })),
+    );
+    const accessToken = await getValidToken(token);
+    const pages = await mapWithConcurrency(requests, SEARCH_CONCURRENCY, ({ query, page }) =>
+      searchTracks(accessToken, query, MAX_SEARCH_LIMIT, page * MAX_SEARCH_LIMIT),
+    );
+
+    // A short last page means that query has nothing further, and once both
+    // are spent, deeper searches would only repeat this one.
+    const exhausted = requests.every(
+      (r, i) => r.page !== depth - 1 || pages[i].length < MAX_SEARCH_LIMIT,
+    );
+    const nextDepth = exhausted ? MAX_SEARCH_DEPTH : depth;
+
+    const seen = new Set<string>();
+    const tracks = pages.flat().filter((t) => !seen.has(t.id) && seen.add(t.id));
+    const ranked = rankCandidates({ artist: row.lastfmArtist, track: row.lastfmTrack }, tracks, Infinity);
+
+    const known = new Set(row.candidates.map((c) => c.spotifyTrackId));
+    const fresh = ranked
+      ? [ranked.best, ...ranked.alternates].filter((c) => !known.has(c.track.id)).slice(0, MAX_CANDIDATES)
+      : [];
+
+    if (fresh.length === 0) {
+      await lovedMatchRepo.extendCandidates(row.id, row.candidates, nextDepth);
+    } else if (row.spotifyTrackId === null) {
+      // A row that had no match gains one: the best newcomer becomes it.
+      const [best, ...alternates] = fresh;
+      await lovedMatchRepo.recordMatch(row.id, toResolvedMatch(best.track, best.score, alternates), nextDepth);
+    } else {
+      const added = fresh.map((c) => toCandidate(c.track, c.score));
+      await lovedMatchRepo.extendCandidates(row.id, [...row.candidates, ...added], nextDepth);
+    }
+
+    const [updated] = await lovedMatchRepo.getByIds([row.id], spotifyUserId);
+    res.json({ item: toProposal(updated), added: fresh.length });
   } catch (err) {
     next(err);
   }

@@ -227,6 +227,12 @@ tr.skipped td.check-cell { opacity: 1; }
   max-width: 100%;
 }
 
+.more-btn {
+  margin-top: 0.3rem;
+  padding: 0.1rem 0.45rem;
+  font-size: 0.75rem;
+}
+
 .confidence {
   font-size: 0.7rem;
   text-transform: uppercase;

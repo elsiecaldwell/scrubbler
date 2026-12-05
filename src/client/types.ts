@@ -112,6 +112,7 @@ export interface LikedSyncItem {
   confidence: 'high' | 'medium' | 'low' | null;
   score: number | null;
   alreadyLiked: boolean;
+  canSearchDeeper: boolean;
   match: LikedSyncMatch | null;
   alternates: LikedSyncAlternate[];
   // Set locally when the user picks an alternate version; not sent by the API.

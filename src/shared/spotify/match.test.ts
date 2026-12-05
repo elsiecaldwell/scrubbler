@@ -276,6 +276,22 @@ describe('rankCandidates', () => {
     expect(result?.confidence).toBe('high');
   });
 
+  it('returns every acceptable candidate when asked for more', () => {
+    const result = rankCandidates(
+      loved,
+      [
+        makeTrack({ id: 'a', name: 'Xtal (Live)' }),
+        makeTrack({ id: 'b', name: 'Xtal' }),
+        makeTrack({ id: 'c', name: 'Xtal - 2008 Remaster' }),
+        makeTrack({ id: 'd', name: 'Xtal - Radio Edit' }),
+        makeTrack({ id: 'e', name: 'Completely Different' }),
+      ],
+      Infinity,
+    );
+    expect(result?.best.track.id).toBe('b');
+    expect(result?.alternates.map((c) => c.track.id).sort()).toEqual(['a', 'c', 'd']);
+  });
+
   it('prefers the plainest title among equally scored candidates', () => {
     const result = rankCandidates(loved, [
       makeTrack({ id: 'suffixed', name: 'Xtal (Remastered)' }),
