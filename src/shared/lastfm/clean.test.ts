@@ -76,6 +76,20 @@ describe('cleanName', () => {
     it('strips an en-dash separator', () => {
       expect(cleanName('Song – Remastered')).toBe('Song');
     });
+
+    it('strips a segment whose words are joined by a slash', () => {
+      expect(cleanName('Hub-Tones - Remastered 1999/Rudy Van Gelder Edition')).toBe('Hub-Tones');
+      expect(cleanName('Song - Rudy Van Gelder Edition/Remastered 1999')).toBe('Song');
+    });
+
+    it('strips a segment whose words are joined by an ampersand or comma', () => {
+      expect(cleanName('Song - 2015 Remaster & Expanded')).toBe('Song');
+      expect(cleanName('Song - Remastered 2009, Mono')).toBe('Song');
+    });
+
+    it('keeps a slashed subtitle with no metadata keyword', () => {
+      expect(cleanName('Song - Either/Or')).toBe('Song - Either/Or');
+    });
   });
 
   describe('regression: commit 0325656 — preserve internal hyphens', () => {
@@ -152,6 +166,7 @@ describe('cleanAlbumName', () => {
     expect(cleanAlbumName('Homogenic (Remastered)')).toBe('Homogenic');
     expect(cleanAlbumName('Post (Deluxe Edition)')).toBe('Post');
     expect(cleanAlbumName('Debut - 30th Anniversary Edition')).toBe('Debut');
+    expect(cleanAlbumName('Hub-Tones - Remastered 1999/Rudy Van Gelder Edition')).toBe('Hub-Tones');
   });
 
   it('strips an edition marker from a live album without touching the live one', () => {

@@ -10,10 +10,13 @@ const EDITION_KEYWORDS =
 // A live track is the same song, but a live album is a different release from the studio one
 const TRACK_KEYWORDS = `${EDITION_KEYWORDS}|live`;
 
+// Words in a metadata segment may be joined by list punctuation as well as spaces, as in "Remastered 1999/RVG Edition"
+const JOINER = '(?:\\s*[/&,+]\\s*|\\s+)';
+
 function cleaner(keywords: string): (s: string) => string {
   const paren = new RegExp(`\\s*\\([^)]*\\b(?:${keywords})\\b[^)]*\\)`, 'gi');
   const bracket = new RegExp(`\\s*\\[[^\\]]*\\b(?:${keywords})\\b[^\\]]*\\]`, 'gi');
-  const metadataSegment = new RegExp(`^(?:.*\\s+)?(?:${keywords})(?:\\s+(?:\\d{4}|\\w+))*\\s*$`, 'i');
+  const metadataSegment = new RegExp(`^(?:.*${JOINER})?(?:${keywords})(?:${JOINER}(?:\\d{4}|\\w+))*\\s*$`, 'i');
 
   return (s) => {
     let out = s.replace(paren, '').replace(bracket, '');
