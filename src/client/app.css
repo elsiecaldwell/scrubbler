@@ -123,7 +123,9 @@ th.check-col, td.check-cell {
   padding-right: 0.5rem;
 }
 td.check-cell { color: #1db954; font-size: 0.9rem; }
-.row-check {
+
+/* -- Checkboxes -- */
+input[type="checkbox"] {
   appearance: none;
   -webkit-appearance: none;
   width: 13px;
@@ -135,11 +137,11 @@ td.check-cell { color: #1db954; font-size: 0.9rem; }
   vertical-align: middle;
   position: relative;
 }
-.row-check:checked {
+input[type="checkbox"]:checked {
   background: #1db954;
   border-color: #1db954;
 }
-.row-check:checked::after {
+input[type="checkbox"]:checked::after {
   content: '✓';
   position: absolute;
   top: -1px;
@@ -148,6 +150,8 @@ td.check-cell { color: #1db954; font-size: 0.9rem; }
   color: #000;
   font-weight: 700;
 }
+
+/* -- Row states -- */
 tr.scrobbled td { opacity: 0.6; }
 tr.scrobbled td.check-cell { opacity: 1; }
 tr.scrobbled.selected td { opacity: 0.85; background: #182818; }
@@ -276,7 +280,6 @@ tr.unmatched { cursor: default; }
   margin-right: 1.25rem;
   cursor: pointer;
 }
-.sanitize-check input, .toggle-col input { accent-color: #1db954; color-scheme: dark; cursor: pointer; }
 .sanitize-error { color: #e05c5c; font-size: 0.85rem; }
 
 .rule-table { overflow-x: auto; }
@@ -322,7 +325,7 @@ tr.rule-off td:not(.toggle-col):not(.rule-actions) { opacity: 0.45; }
   width: 100%;
 }
 .rule-field input.mono { font-family: monospace; }
-.rule-field input:focus-visible, .rule-field select:focus-visible { outline: none; border-color: #1db954; }
+.rule-field input[type="text"]:focus-visible, .rule-field select:focus-visible { outline: none; border-color: #1db954; }
 .rule-options { font-size: 0.8rem; color: #aaa; }
 .album-suggestions {
   position: absolute;

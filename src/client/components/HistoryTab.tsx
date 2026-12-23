@@ -151,7 +151,7 @@ export function HistoryTab({
                   <tr key={item.id} data-id={item.id} data-album={item.track.albumName} class={cls}>
                     {lastfmEnabled ? (
                       <td class="check-cell">
-                        <input type="checkbox" class="row-check" checked={isSelected} />
+                        <input type="checkbox" checked={isSelected} />
                       </td>
                     ) : (
                       <td class="check-cell"></td>

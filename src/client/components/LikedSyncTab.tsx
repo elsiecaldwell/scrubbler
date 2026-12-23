@@ -237,7 +237,7 @@ export function LikedSyncTab({
               return (
                 <tr key={item.id} data-id={item.id} class={cls}>
                   <td class="check-cell">
-                    {!unmatched && <input type="checkbox" class="row-check" checked={isSelected} />}
+                    {!unmatched && <input type="checkbox" checked={isSelected} />}
                   </td>
                   <td>
                     <div>{item.lastfmTrack}</div>
