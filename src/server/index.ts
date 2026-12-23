@@ -9,6 +9,7 @@ import { explorerRouter } from './routes/explorer';
 import { lastfmRouter } from './routes/lastfm';
 import { likedSyncRouter } from './routes/likedSync';
 import { nowPlayingRouter } from './routes/nowPlaying';
+import { sanitizeRouter } from './routes/sanitize';
 import { errorHandler } from './middleware/errorHandler';
 import { requireAuth } from './middleware/auth';
 import { checkConnection, dbErrorMessage } from '../shared/db';
@@ -41,6 +42,7 @@ app.use('/poll', requireAuth, pollRouter);
 app.use('/explorer', requireAuth, explorerRouter);
 app.use('/lastfm', requireAuth, lastfmRouter);
 app.use('/liked-sync', requireAuth, likedSyncRouter);
+app.use('/sanitize', requireAuth, sanitizeRouter);
 
 // Production: serve Vite-built client
 if (process.env.NODE_ENV === 'production') {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ListenHistoryRowWithPrior } from '../types';
+import { buildSanitizer, DEFAULT_SETTINGS, unsanitized } from './sanitize';
 import { buildNowPlayingPayload, buildScrobbleItems, partitionDuplicatePlays } from './scrobble';
 
 function makeRow(overrides: Partial<ListenHistoryRowWithPrior> = {}): ListenHistoryRowWithPrior {
@@ -22,6 +23,8 @@ function makeRow(overrides: Partial<ListenHistoryRowWithPrior> = {}): ListenHist
     ...overrides,
   };
 }
+
+const sanitize = buildSanitizer(DEFAULT_SETTINGS);
 
 describe('partitionDuplicatePlays', () => {
   const playedAt = new Date('2026-01-01T12:00:00.000Z');
@@ -98,14 +101,14 @@ describe('partitionDuplicatePlays', () => {
 });
 
 describe('buildScrobbleItems', () => {
-  it('sanitizes track and album by default', () => {
-    const [item] = buildScrobbleItems([makeRow()]);
+  it('sanitizes track and album', () => {
+    const [item] = buildScrobbleItems([makeRow()], sanitize);
     expect(item.track).toBe('Song');
     expect(item.album).toBe('The Album');
   });
 
-  it('leaves track and album untouched when sanitize is false', () => {
-    const [item] = buildScrobbleItems([makeRow()], { sanitize: false });
+  it('leaves track and album untouched when sanitizing is off', () => {
+    const [item] = buildScrobbleItems([makeRow()], unsanitized);
     expect(item.track).toBe('Song (Remastered)');
     expect(item.album).toBe('The Album (Deluxe Edition)');
   });
@@ -113,26 +116,26 @@ describe('buildScrobbleItems', () => {
   it('uses the primary artist, even when its name contains a comma', () => {
     const [item] = buildScrobbleItems([
       makeRow({ artistNames: ['Tyler, The Creator', 'Kali Uchis'] }),
-    ]);
+    ], sanitize);
     expect(item.artist).toBe('Tyler, The Creator');
   });
 
   it('converts playedAt to a unix-seconds timestamp', () => {
     const [item] = buildScrobbleItems([
       makeRow({ playedAt: new Date('2026-01-01T12:00:00.000Z') }),
-    ]);
+    ], sanitize);
     expect(item.timestamp).toBe(Math.floor(Date.UTC(2026, 0, 1, 12, 0, 0) / 1000));
   });
 
   it('converts durationMs to integer seconds', () => {
-    const [item] = buildScrobbleItems([makeRow({ durationMs: 180_500 })]);
+    const [item] = buildScrobbleItems([makeRow({ durationMs: 180_500 })], sanitize);
     expect(item.duration).toBe(180);
   });
 
   it('per-row overrides take precedence over both raw and sanitized values', () => {
     const rows = [makeRow({ id: '42' })];
-    const [item] = buildScrobbleItems(rows, {
-      overrides: { '42': { track: 'Custom Track', album: 'Custom Album' } },
+    const [item] = buildScrobbleItems(rows, sanitize, {
+      '42': { track: 'Custom Track', album: 'Custom Album' },
     });
     expect(item.track).toBe('Custom Track');
     expect(item.album).toBe('Custom Album');
@@ -140,19 +143,14 @@ describe('buildScrobbleItems', () => {
 
   it('overriding only the track still sanitizes the album', () => {
     const rows = [makeRow({ id: '42' })];
-    const [item] = buildScrobbleItems(rows, {
-      overrides: { '42': { track: 'Custom Track' } },
-    });
+    const [item] = buildScrobbleItems(rows, sanitize, { '42': { track: 'Custom Track' } });
     expect(item.track).toBe('Custom Track');
     expect(item.album).toBe('The Album');
   });
 
-  it('overrides still apply when sanitize is false', () => {
+  it('overrides still apply when sanitizing is off', () => {
     const rows = [makeRow({ id: '42' })];
-    const [item] = buildScrobbleItems(rows, {
-      sanitize: false,
-      overrides: { '42': { album: 'Custom Album' } },
-    });
+    const [item] = buildScrobbleItems(rows, unsanitized, { '42': { album: 'Custom Album' } });
     expect(item.track).toBe('Song (Remastered)');
     expect(item.album).toBe('Custom Album');
   });
@@ -166,25 +164,25 @@ describe('buildNowPlayingPayload', () => {
     duration_ms: 180_500,
   };
 
-  it('sanitizes track and album when sanitize is true', () => {
-    const payload = buildNowPlayingPayload(track, true);
+  it('sanitizes track and album', () => {
+    const payload = buildNowPlayingPayload(track, sanitize);
     expect(payload.track).toBe('Song');
     expect(payload.album).toBe('The Album');
   });
 
-  it('leaves track and album untouched when sanitize is false', () => {
-    const payload = buildNowPlayingPayload(track, false);
+  it('leaves track and album untouched when sanitizing is off', () => {
+    const payload = buildNowPlayingPayload(track, unsanitized);
     expect(payload.track).toBe('Song (Remastered)');
     expect(payload.album).toBe('The Album (Deluxe Edition)');
   });
 
   it('uses the first artist in the array', () => {
-    const payload = buildNowPlayingPayload(track, true);
+    const payload = buildNowPlayingPayload(track, sanitize);
     expect(payload.artist).toBe('Primary');
   });
 
   it('converts duration_ms to integer seconds', () => {
-    const payload = buildNowPlayingPayload(track, true);
+    const payload = buildNowPlayingPayload(track, sanitize);
     expect(payload.duration).toBe(180);
   });
 });

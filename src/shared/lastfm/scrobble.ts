@@ -1,6 +1,6 @@
-import type { ListenHistoryRow, ListenHistoryRowWithPrior, PriorPlay } from '../types';
+import type { ListenHistoryRow, ListenHistoryRowWithPrior, PriorPlay, TrackNames } from '../types';
 import type { ScrobbleItem, ScrobbleResult } from './client';
-import { cleanAlbumName, cleanName } from './clean';
+import type { Sanitizer } from './sanitize';
 import * as historyRepo from '../repositories/historyRepo';
 
 export interface DuplicatePlay {
@@ -63,25 +63,30 @@ export function partitionDuplicatePlays(
   return { kept, duplicates };
 }
 
+export function rowNames(row: ListenHistoryRow): TrackNames {
+  return { track: row.name, album: row.albumName, artists: row.artistNames };
+}
+
 /**
- * Build ScrobbleItems from history rows, optionally applying sanitization
- * and per-row overrides (from the preview modal).
+ * Build ScrobbleItems from history rows, applying a sanitizer and any per-row
+ * overrides (from the preview modal).
  */
 export function buildScrobbleItems(
   rows: ListenHistoryRow[],
-  options: {
-    sanitize?: boolean;
-    overrides?: Record<string, { track?: string; album?: string }>;
-  } = {},
+  sanitize: Sanitizer,
+  overrides: Record<string, { track?: string; album?: string }> = {},
 ): ScrobbleItem[] {
-  const { sanitize = true, overrides } = options;
-  return rows.map((row) => ({
-    artist: row.artistNames[0],
-    track: overrides?.[String(row.id)]?.track ?? (sanitize ? cleanName(row.name) : row.name),
-    album: overrides?.[String(row.id)]?.album ?? (sanitize ? cleanAlbumName(row.albumName) : row.albumName),
-    timestamp: Math.floor(row.playedAt.getTime() / 1000),
-    duration: Math.floor(row.durationMs / 1000),
-  }));
+  return rows.map((row) => {
+    const sanitized = sanitize(rowNames(row));
+    const override = overrides[String(row.id)];
+    return {
+      artist: row.artistNames[0],
+      track: override?.track ?? sanitized.track,
+      album: override?.album ?? sanitized.album,
+      timestamp: Math.floor(row.playedAt.getTime() / 1000),
+      duration: Math.floor(row.durationMs / 1000),
+    };
+  });
 }
 
 /**
@@ -110,17 +115,22 @@ export async function markScrobbledWithSanitizeInfo(
   if (unsanitizedIds.length > 0) await historyRepo.markScrobbled(unsanitizedIds, false);
 }
 
+export function spotifyNames(
+  track: { name: string; artists: { name: string }[]; album: { name: string } },
+): TrackNames {
+  return { track: track.name, album: track.album.name, artists: track.artists.map((a) => a.name) };
+}
+
 /**
  * Build a Last.fm now-playing payload from a Spotify track item.
  */
 export function buildNowPlayingPayload(
   track: { name: string; artists: { name: string }[]; album: { name: string }; duration_ms: number },
-  sanitize: boolean,
+  sanitize: Sanitizer,
 ): { artist: string; track: string; album: string; duration: number } {
   return {
     artist: track.artists[0].name,
-    track: sanitize ? cleanName(track.name) : track.name,
-    album: sanitize ? cleanAlbumName(track.album.name) : track.album.name,
+    ...sanitize(spotifyNames(track)),
     duration: Math.floor(track.duration_ms / 1000),
   };
 }

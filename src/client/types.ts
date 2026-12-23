@@ -65,6 +65,45 @@ export interface ToggleState {
   enabled: boolean;
 }
 
+export interface SanitizeMarker {
+  key: string;
+  label: string;
+  example: string;
+  track: boolean;
+  album: boolean;
+}
+
+export interface SanitizeRuleInput {
+  field: 'track' | 'album' | 'both';
+  pattern: string;
+  isRegex: boolean;
+  matchCase: boolean;
+  replacement: string;
+  enabled: boolean;
+  /** As Spotify gives it; null applies to every album */
+  albumName: string | null;
+  /** Null for any artist */
+  albumArtist: string | null;
+}
+
+export interface SanitizeRule extends SanitizeRuleInput {
+  id: string;
+}
+
+export interface SanitizeSettings {
+  markers: SanitizeMarker[];
+  rules: SanitizeRule[];
+}
+
+export interface SanitizeTestResult {
+  changed: number;
+  samples: Array<{
+    artist: string;
+    before: { track: string; album: string };
+    after: { track: string; album: string };
+  }>;
+}
+
 export interface LikedSyncCounts {
   pending: number;
   synced: number;

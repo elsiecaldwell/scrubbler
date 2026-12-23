@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { cleanAlbumName, cleanName } from './clean';
+import { cleaner, cleanName, MARKERS } from './clean';
+
+const cleanAlbumName = cleaner(MARKERS.filter((m) => m.defaults.album));
 
 describe('cleanName', () => {
   describe('pass-throughs', () => {
@@ -155,7 +157,7 @@ describe('cleanName', () => {
   });
 });
 
-describe('cleanAlbumName', () => {
+describe('default album markers', () => {
   it('keeps a live marker, since a live album is a distinct release', () => {
     expect(cleanAlbumName('Vespertine (Live)')).toBe('Vespertine (Live)');
     expect(cleanAlbumName('Homogenic - Live')).toBe('Homogenic - Live');

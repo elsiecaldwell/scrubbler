@@ -80,6 +80,12 @@ open http://localhost:5173/auth/login
 | GET | `/liked-sync/pending` | Resolved matches awaiting review |
 | POST | `/liked-sync/scan` | Mirror the Last.fm loved list, then resolve a batch against Spotify |
 | POST | `/liked-sync/apply` | Save confirmed matches to the Spotify library, or skip them |
+| GET | `/sanitize` | Built-in markers with their on/off state, and the user's rules |
+| POST | `/sanitize/markers` | Switch a built-in marker on or off for tracks or albums |
+| GET | `/sanitize/albums` | Search albums in the listening history, for scoping a rule |
+| POST | `/sanitize/test` | Show what a rule would change across the history, without saving it |
+| POST | `/sanitize/rules` | Add a rule |
+| PUT/DELETE | `/sanitize/rules/:id` | Update or delete a rule |
 | GET | `/explorer/proxy` | Proxy authenticated Spotify API requests |
 
 ### `GET /history` Query Parameters
@@ -114,7 +120,7 @@ The client is a Preact SPA built with Vite (`src/client/`).
 - **Config**: `vite.config.ts` (root), `src/client/tsconfig.json` (separate from the server tsconfig, and kept beside the source so editors find it)
 - **Entry**: `src/client/index.html` → `main.tsx` → `app.tsx`
 - **State**: All state lives in `App.tsx` via `useState`, passed as props (2-3 levels deep, no context)
-- **Components**: `Header`, `NowPlaying`, `HistoryTab`, `ScrobbleBar`, `ScrobblePreviewModal`, `LikedSyncTab`, `ExplorerTab`
+- **Components**: `Header`, `NowPlaying`, `HistoryTab`, `ScrobbleBar`, `ScrobblePreviewModal`, `LikedSyncTab`, `ExplorerTab`, `SanitizePanel`, `SanitizeRuleForm`
 - **API layer**: `api.ts` — typed fetch wrappers for every endpoint
 - **Types**: `types.ts` — client-side types mirroring API JSON (does NOT import from `src/shared/`)
 - **CSS**: `app.css` — all styles in one file, uses class selectors plus a few IDs for single-instance elements
@@ -129,6 +135,8 @@ In development, the Vite dev server (port 5173) proxies all API routes to the Ex
 - **`poll_state`** — per-user poll toggle and bookkeeping; `last_played_at_ms` records the newest play seen, but polling doesn't read it (see below)
 - **`lastfm_sessions`** — Last.fm session key and per-user toggles (`auto_scrobble_enabled`, `now_playing_enabled`, `sanitize_now_playing`)
 - **`lastfm_loved_matches`** — mirror of a user's Last.fm loved tracks plus the Spotify track each resolved to; doubles as the resolution cache so re-scans skip resolved rows and remember rejections
+- **`sanitize_marker_choices`** — built-in markers a user has switched on or off; a missing row means the default in code
+- **`sanitize_rules`** — a user's own find-and-replace rules, optionally limited to one album
 - **`schema_migrations`** — one row per applied migration file, with the file's checksum; maintained by `npm run migrate`
 
 ### What `played_at` means
@@ -166,6 +174,22 @@ The checksum of each applied file is re-verified on every run. Editing a migrati
 `npm run migrate -- --baseline` adopts a database whose schema already matches the migration set, recording every file as applied without running any. It is only valid when nothing has been recorded yet.
 
 Both the server and worker containers run the migrator before starting; a Postgres advisory lock serializes concurrent runs so whichever starts second waits.
+
+## Sanitizing
+
+`src/shared/lastfm/clean.ts` holds the built-in markers (remasters, editions, live and so
+on) and `sanitize.ts` combines them with a user's settings into one `Sanitizer` function,
+which every path to Last.fm uses. The order is built-in markers, then general rules, then
+album rules, so the most specific has the last word.
+
+- **Album rules match on names**, the unsanitized Spotify album name plus optionally any
+  credited artist, because that is how Last.fm identifies an album and one album can have
+  several Spotify IDs.
+- **A sanitizer never throws.** A play is auto-scrobbled only once, so an invalid or
+  runaway regex is dropped with a warning instead of losing the scrobble. User regexes
+  run under a `vm` timeout, the only way to interrupt one that backtracks forever.
+- **Liked Sync ignores these settings.** Matching uses `cleanName` with the default
+  markers, so a user's rules can't change which Spotify track a loved track resolves to.
 
 ## Liked Sync
 

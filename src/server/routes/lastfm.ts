@@ -4,10 +4,11 @@ import * as lastfmAuth from '../../shared/lastfm/auth';
 import * as lastfmClient from '../../shared/lastfm/client';
 import * as lastfmRepo from '../../shared/repositories/lastfmRepo';
 import * as historyRepo from '../../shared/repositories/historyRepo';
+import * as sanitizeRepo from '../../shared/repositories/sanitizeRepo';
 import * as tokenRepo from '../../shared/repositories/tokenRepo';
 import { fetchCurrentlyPlaying } from '../../shared/spotify/client';
-import { cleanAlbumName, cleanName } from '../../shared/lastfm/clean';
-import { buildScrobbleItems, markScrobbledWithSanitizeInfo, buildNowPlayingPayload, partitionDuplicatePlays, DUPLICATE_PLAY_REASON } from '../../shared/lastfm/scrobble';
+import { buildSanitizer, unsanitized } from '../../shared/lastfm/sanitize';
+import { buildScrobbleItems, rowNames, markScrobbledWithSanitizeInfo, buildNowPlayingPayload, partitionDuplicatePlays, DUPLICATE_PLAY_REASON } from '../../shared/lastfm/scrobble';
 import type { DuplicatePlay } from '../../shared/lastfm/scrobble';
 
 export const lastfmRouter = Router();
@@ -108,8 +109,11 @@ lastfmRouter.post('/now-playing-enabled', async (req, res, next) => {
       if (session && token) {
         const nowPlaying = await fetchCurrentlyPlaying(token);
         if (nowPlaying?.is_playing && nowPlaying.item) {
+          const sanitize = session.sanitizeNowPlaying
+            ? buildSanitizer(await sanitizeRepo.getSettings(spotifyUserId))
+            : unsanitized;
           await lastfmClient.updateNowPlaying(
-            buildNowPlayingPayload(nowPlaying.item, session.sanitizeNowPlaying),
+            buildNowPlayingPayload(nowPlaying.item, sanitize),
             session.sessionKey,
           );
         }
@@ -161,7 +165,11 @@ lastfmRouter.post('/preview', async (req, res, next) => {
       return;
     }
     const { spotifyUserId } = req.user!;
-    const rows = await historyRepo.getByIds(ids, spotifyUserId);
+    const [rows, settings] = await Promise.all([
+      historyRepo.getByIds(ids, spotifyUserId),
+      sanitizeRepo.getSettings(spotifyUserId),
+    ]);
+    const sanitize = buildSanitizer(settings);
     rows.sort((a, b) => a.playedAt.getTime() - b.playedAt.getTime());
     // The same rule the scrobble route applies, so the preview counts what will
     // actually be sent. Read-only: nothing is marked skipped until it is asked for.
@@ -171,8 +179,7 @@ lastfmRouter.post('/preview', async (req, res, next) => {
       id: row.id,
       playedAt: row.playedAt,
       artist: row.artistNames[0],
-      track: cleanName(row.name),
-      album: cleanAlbumName(row.albumName),
+      ...sanitize(rowNames(row)),
       originalTrack: row.name,
       originalAlbum: row.albumName,
       skipReason: skipped.has(String(row.id)) ? DUPLICATE_PLAY_REASON : null,
@@ -204,7 +211,11 @@ lastfmRouter.post('/scrobble', async (req, res, next) => {
       res.status(400).json({ error: 'ids must be a non-empty array' });
       return;
     }
-    const candidates = await historyRepo.getByIds(ids, spotifyUserId);
+    const [candidates, settings] = await Promise.all([
+      historyRepo.getByIds(ids, spotifyUserId),
+      sanitizeRepo.getSettings(spotifyUserId),
+    ]);
+    const sanitize = buildSanitizer(settings);
     // force submits everything asked for, so a misjudged duplicate stays recoverable.
     // Partitioning is skipped outright: it collapses a run within the batch too,
     // which would withhold plays the user just asked to send.
@@ -219,7 +230,7 @@ lastfmRouter.post('/scrobble', async (req, res, next) => {
     }));
     // Recorded so a further entry in the same run does not scrobble it again
     await historyRepo.markSkipped(skipped.map((s) => s.id), DUPLICATE_PLAY_REASON);
-    const items = buildScrobbleItems(rows, { overrides });
+    const items = buildScrobbleItems(rows, sanitize, overrides);
     const results = items.length > 0
       ? await lastfmClient.scrobble(items, session.sessionKey)
       : [];

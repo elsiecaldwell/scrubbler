@@ -1,13 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from 'preact/hooks';
 import * as api from './api';
 import { ApiError } from './api';
-import type { PollState, LastfmStatus, NowPlayingData, HistoryItem, LikedSyncStatus, LikedSyncItem } from './types';
+import type { PollState, LastfmStatus, NowPlayingData, HistoryItem, LikedSyncStatus, LikedSyncItem, SanitizeSettings } from './types';
 import { useInterval } from './hooks/useInterval';
 import { Header } from './components/Header';
 import { NowPlaying } from './components/NowPlaying';
 import { HistoryTab } from './components/HistoryTab';
 import { ExplorerTab } from './components/ExplorerTab';
 import { LikedSyncTab } from './components/LikedSyncTab';
+import { SanitizePanel } from './components/SanitizePanel';
 import { ScrobblePreviewModal } from './components/ScrobblePreviewModal';
 
 const LIMIT = 50;
@@ -43,8 +44,11 @@ export function App() {
   const [likedSyncItems, setLikedSyncItems] = useState<LikedSyncItem[]>([]);
   const [likedSyncSelected, setLikedSyncSelected] = useState<Set<string>>(new Set());
 
+  // Settings
+  const [sanitizeSettings, setSanitizeSettings] = useState<SanitizeSettings | null>(null);
+
   // Tabs
-  const [activeTab, setActiveTab] = useState<'history' | 'liked-sync' | 'explorer'>('history');
+  const [activeTab, setActiveTab] = useState<'history' | 'liked-sync' | 'explorer' | 'settings'>('history');
 
   // Preview modal
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -126,6 +130,11 @@ export function App() {
     if (status) setLikedSyncStatus(status);
   }, []);
 
+  const refreshSanitizeSettings = useCallback(async () => {
+    const settings = await withConnectionTracking(() => api.getSanitizeSettings());
+    if (settings) setSanitizeSettings(settings);
+  }, []);
+
   const loadHistory = useCallback(async (reset: boolean) => {
     if (!authenticated) return;
     const newOffset = reset ? 0 : historyOffset;
@@ -184,6 +193,11 @@ export function App() {
     });
   }, [authenticated, activeTab, likedSyncStatus, refreshLikedSync]);
 
+  useEffect(() => {
+    if (!authenticated || activeTab !== 'settings' || sanitizeSettings) return;
+    refreshSanitizeSettings();
+  }, [authenticated, activeTab, sanitizeSettings, refreshSanitizeSettings]);
+
   // -- Timers --
 
   useInterval(refreshPollState, authenticated ? 30_000 : null);
@@ -210,6 +224,7 @@ export function App() {
       setDisplayName('');
       setHistoryItems([]);
       setHistoryOffset(0);
+      setSanitizeSettings(null);
     } catch { setConnectionError('Failed to log out.'); }
   }
 
@@ -241,6 +256,12 @@ export function App() {
       await refreshLastfmState();
       await refreshNowPlaying();
     } catch { setConnectionError('Failed to update sanitize setting.'); }
+  }
+
+  async function handleSanitizeSettingsChanged() {
+    await refreshSanitizeSettings();
+    // Its failure is not a failure to save, so it must not be reported as one
+    refreshNowPlaying().catch(() => {});
   }
 
   async function handleDisconnectLastfm() {
@@ -327,6 +348,12 @@ export function App() {
             >
               API Explorer
             </button>
+            <button
+              class={`tab ${activeTab === 'settings' ? 'active' : ''}`}
+              onClick={() => setActiveTab('settings')}
+            >
+              Settings
+            </button>
           </div>
 
           {activeTab === 'history' && (
@@ -355,6 +382,10 @@ export function App() {
           )}
 
           {activeTab === 'explorer' && <ExplorerTab />}
+
+          {activeTab === 'settings' && (
+            <SanitizePanel settings={sanitizeSettings} onChanged={handleSanitizeSettingsChanged} />
+          )}
 
           <ScrobblePreviewModal
             ids={previewIds}

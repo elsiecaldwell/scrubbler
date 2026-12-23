@@ -1,6 +1,6 @@
 import { getPool } from '../db';
 import type { PoolClient } from 'pg';
-import type { HistoryQueryParams, ListenEvent, ListenHistoryRow, ListenHistoryRowWithPrior, PollState } from '../types';
+import type { HistoryQueryParams, ListenEvent, ListenHistoryRow, ListenHistoryRowWithPrior, PollState, TrackNames } from '../types';
 
 export async function getPollState(spotifyUserId: string): Promise<PollState> {
   const pool = getPool();
@@ -209,6 +209,46 @@ export async function getByIds(ids: string[], spotifyUserId: string): Promise<Li
     [ids, spotifyUserId],
   );
   return result.rows.map(mapRowWithPrior);
+}
+
+/** Every distinct track the user has played, most recently played first. */
+export async function getPlayedTrackNames(spotifyUserId: string): Promise<TrackNames[]> {
+  const pool = getPool();
+  const result = await pool.query(
+    `SELECT t.name, t.album_name, t.artist_names
+       FROM listen_history lh
+       JOIN tracks t ON t.spotify_track_id = lh.spotify_track_id
+      WHERE lh.spotify_user_id = $1
+      GROUP BY t.name, t.album_name, t.artist_names
+      ORDER BY MAX(lh.played_at) DESC`,
+    [spotifyUserId],
+  );
+  return result.rows.map((row) => ({
+    track: row.name as string,
+    album: row.album_name as string,
+    artists: row.artist_names as string[],
+  }));
+}
+
+/** Albums the user has played whose name or artist contains the search text, most recent first. */
+export async function searchPlayedAlbums(
+  spotifyUserId: string,
+  search: string,
+  limit: number,
+): Promise<Array<{ album: string; artist: string }>> {
+  const pool = getPool();
+  const result = await pool.query(
+    `SELECT t.album_name AS album, t.artist_names[1] AS artist
+       FROM listen_history lh
+       JOIN tracks t ON t.spotify_track_id = lh.spotify_track_id
+      WHERE lh.spotify_user_id = $1
+        AND STRPOS(LOWER(t.album_name || ' ' || t.artist_names[1]), LOWER($2)) > 0
+      GROUP BY t.album_name, t.artist_names[1]
+      ORDER BY MAX(lh.played_at) DESC
+      LIMIT $3`,
+    [spotifyUserId, search, limit],
+  );
+  return result.rows;
 }
 
 /** Record why plays were deliberately not sent to Last.fm. */

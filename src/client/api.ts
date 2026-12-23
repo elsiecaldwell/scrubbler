@@ -1,4 +1,4 @@
-import type { AuthStatus, PollState, LastfmStatus, ToggleState, HistoryItem, NowPlayingData, PreviewItem, LikedSyncStatus, LikedSyncItem } from './types';
+import type { AuthStatus, PollState, LastfmStatus, ToggleState, HistoryItem, NowPlayingData, PreviewItem, LikedSyncStatus, LikedSyncItem, SanitizeSettings, SanitizeRule, SanitizeRuleInput, SanitizeTestResult } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -23,9 +23,9 @@ async function get<T>(url: string): Promise<T> {
   return res.json();
 }
 
-async function post<T = void>(url: string, body?: unknown): Promise<T> {
+async function send<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
-    method: 'POST',
+    method,
     ...(body !== undefined ? {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -34,6 +34,10 @@ async function post<T = void>(url: string, body?: unknown): Promise<T> {
   await checkResponse(res);
   const text = await res.text();
   return text ? JSON.parse(text) : (undefined as T);
+}
+
+function post<T = void>(url: string, body?: unknown): Promise<T> {
+  return send('POST', url, body);
 }
 
 export async function getAuthStatus(): Promise<AuthStatus> {
@@ -167,6 +171,33 @@ export async function applyLikedSync(
   reject: string[],
 ): Promise<{ ok: boolean; liked: number; rejected: number; failed: Array<{ id: string; reason: string }> }> {
   return post('/liked-sync/apply', { confirm, reject });
+}
+
+export async function getSanitizeSettings(): Promise<SanitizeSettings> {
+  return get('/sanitize');
+}
+
+export async function setSanitizeMarker(marker: string, field: 'track' | 'album', enabled: boolean): Promise<void> {
+  await post('/sanitize/markers', { marker, field, enabled });
+}
+
+/** Creates the rule, or updates it when it already has an id. */
+export async function saveSanitizeRule(rule: SanitizeRuleInput & { id?: string }): Promise<{ rule: SanitizeRule }> {
+  return rule.id
+    ? send('PUT', `/sanitize/rules/${rule.id}`, rule)
+    : post('/sanitize/rules', rule);
+}
+
+export async function deleteSanitizeRule(id: string): Promise<void> {
+  await send('DELETE', `/sanitize/rules/${id}`);
+}
+
+export async function testSanitizeRule(rule: SanitizeRuleInput & { id?: string }): Promise<SanitizeTestResult> {
+  return post('/sanitize/test', rule);
+}
+
+export async function searchAlbums(search: string): Promise<{ items: Array<{ album: string; artist: string }> }> {
+  return get('/sanitize/albums?q=' + encodeURIComponent(search));
 }
 
 export async function proxySpotifyRequest(endpoint: string, query?: string): Promise<{ status: number; data: unknown }> {

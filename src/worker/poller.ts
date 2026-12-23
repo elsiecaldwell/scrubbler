@@ -2,8 +2,10 @@ import * as tokenRepo from '../shared/repositories/tokenRepo';
 import * as trackRepo from '../shared/repositories/trackRepo';
 import * as historyRepo from '../shared/repositories/historyRepo';
 import * as lastfmRepo from '../shared/repositories/lastfmRepo';
+import * as sanitizeRepo from '../shared/repositories/sanitizeRepo';
 import * as lastfmClient from '../shared/lastfm/client';
 import { buildScrobbleItems, markScrobbledWithSanitizeInfo, buildNowPlayingPayload, partitionDuplicatePlays, DUPLICATE_PLAY_REASON } from '../shared/lastfm/scrobble';
+import { buildSanitizer, unsanitized } from '../shared/lastfm/sanitize';
 import { fetchRecentlyPlayed, fetchCurrentlyPlaying } from '../shared/spotify/client';
 import { getPool } from '../shared/db';
 import { loggable } from '../shared/loggable';
@@ -102,7 +104,10 @@ async function pollUser(token: OAuthToken): Promise<void> {
       await historyRepo.markSkipped(duplicates.map(({ row }) => String(row.id)), DUPLICATE_PLAY_REASON);
       if (rows.length > 0) {
         rows.sort((a, b) => a.playedAt.getTime() - b.playedAt.getTime());
-        const scrobbleItems = buildScrobbleItems(rows, { sanitize: session.sanitizeScrobble });
+        const sanitize = session.sanitizeScrobble
+          ? buildSanitizer(await sanitizeRepo.getSettings(spotifyUserId))
+          : unsanitized;
+        const scrobbleItems = buildScrobbleItems(rows, sanitize);
         const results = await lastfmClient.scrobble(scrobbleItems, session.sessionKey);
         await markScrobbledWithSanitizeInfo(rows, scrobbleItems, results);
         const accepted = results.filter((r) => r.accepted).length;
@@ -127,7 +132,10 @@ async function pollUser(token: OAuthToken): Promise<void> {
       const nowPlaying = await fetchCurrentlyPlaying(token);
       if (nowPlaying?.is_playing && nowPlaying.item) {
         const t = nowPlaying.item;
-        const payload = buildNowPlayingPayload(t, session.sanitizeNowPlaying);
+        const sanitize = session.sanitizeNowPlaying
+          ? buildSanitizer(await sanitizeRepo.getSettings(spotifyUserId))
+          : unsanitized;
+        const payload = buildNowPlayingPayload(t, sanitize);
         console.log(`[worker] ${tag} Now playing: "${t.name}" by ${t.artists[0].name}`);
         await lastfmClient.updateNowPlaying(payload, session.sessionKey);
         console.log(`[worker] ${tag} Sent now playing to Last.fm: "${payload.track}" by ${payload.artist}`);

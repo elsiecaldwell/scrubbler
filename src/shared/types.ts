@@ -77,6 +77,42 @@ export interface LastfmSession {
   nowPlayingEnabled: boolean;
 }
 
+export type SanitizeField = 'track' | 'album';
+
+/** A user's choice to switch a built-in marker on or off for one field. */
+export interface MarkerChoice {
+  marker: string;
+  field: SanitizeField;
+  enabled: boolean;
+}
+
+export interface SanitizeRuleInput {
+  field: SanitizeField | 'both';
+  pattern: string;
+  isRegex: boolean;
+  matchCase: boolean;
+  replacement: string;
+  enabled: boolean;
+  albumName: string | null; // as Spotify gives it; null applies to every album
+  albumArtist: string | null; // null for any artist
+}
+
+export interface SanitizeRule extends SanitizeRuleInput {
+  id: string;
+}
+
+export interface SanitizeSettings {
+  markerChoices: MarkerChoice[];
+  rules: SanitizeRule[];
+}
+
+/** The names a sanitizer works from, as Spotify gives them. */
+export interface TrackNames {
+  track: string;
+  album: string;
+  artists: string[];
+}
+
 // 'synced' means we saved it; 'already_liked' means it was in the library
 // before we got there. 'no_match' is soft-terminal — skipped by default, but
 // revisited on an explicit retry, since the catalog and the matcher both change.

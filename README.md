@@ -9,6 +9,7 @@ A personal Spotify listening history tracker that scrobbles to Last.fm — with 
 - Scrobbles plays to Last.fm automatically (auto-scrobble) or manually via the history browser
 - Sanitizes track and album names before scrobbling — strips noise like *(2021 Remaster)*, *[Deluxe Edition]*, *- Live*, etc.
 - Lets you toggle sanitization independently for now-playing vs. scrobbling
+- Lets you choose what gets stripped and add your own find-and-replace rules, for everything or for a single album
 
 ## Stack
 
@@ -78,5 +79,7 @@ Scrubbler strips common suffixes from track and album names before they reach La
 - `[Deluxe Edition]` / `(Special Edition)`
 - `- Live` / `(Radio Edit)` / `(Bonus Track Version)`
 - `(Stereo Mix)` / `(Mono)`
+
+The Settings tab controls what gets stripped. Each kind of suffix can be switched on or off separately for tracks and albums, and you can add rules that replace a string or regex, either everywhere or on one album. The form shows which tracks in your history a rule would change before you save it.
 
 The now-playing bar in the UI shows both the original and sanitized name side-by-side so you can see exactly what will be sent.
